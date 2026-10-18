@@ -1,29 +1,45 @@
-import { asc, count, eq } from "drizzle-orm";
+import { desc, count, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { products as productTable, type ProductRow } from "@/db/schema";
 import { products as seedProducts, type Product } from "@/lib/products";
 
 let seedPromise: Promise<void> | null = null;
 
-function normalizeImageList(value: unknown, fallback?: string | null): string[] {
+function normalizeImageList(
+  value: unknown,
+  fallback?: string | null,
+): string[] {
   let list: unknown[] = [];
-  if (Array.isArray(value)) list = value;
-  else if (typeof value === "string") {
+
+  if (Array.isArray(value)) {
+    list = value;
+  } else if (typeof value === "string") {
     try {
       const parsed = JSON.parse(value);
-      if (Array.isArray(parsed)) list = parsed;
+      if (Array.isArray(parsed)) {
+        list = parsed;
+      }
     } catch {
       list = value.split("\n");
     }
   }
-  const result = list.map((item) => String(item ?? "").trim()).filter(Boolean);
+
+  const result = list
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean);
+
   const main = String(fallback ?? "").trim();
-  if (main && !result.includes(main)) result.unshift(main);
+
+  if (main && !result.includes(main)) {
+    result.unshift(main);
+  }
+
   return Array.from(new Set(result));
 }
 
 export function mapProduct(row: ProductRow): Product {
   const images = normalizeImageList(row.images, row.image);
+
   return {
     id: row.id,
     slug: row.slug ?? `product-${row.id}`,
@@ -46,8 +62,12 @@ export function mapProduct(row: ProductRow): Product {
 
 export async function ensureProductsSeeded() {
   if (seedPromise) return seedPromise;
+
   seedPromise = (async () => {
-    const [{ total }] = await db.select({ total: count() }).from(productTable);
+    const [{ total }] = await db
+      .select({ total: count() })
+      .from(productTable);
+
     if (Number(total) > 0) return;
 
     await db.insert(productTable).values(
@@ -74,33 +94,62 @@ export async function ensureProductsSeeded() {
     seedPromise = null;
     throw error;
   });
+
   return seedPromise;
 }
 
 export async function listProducts() {
   await ensureProductsSeeded();
-  const rows = await db.select().from(productTable).orderBy(asc(productTable.id));
+
+  const rows = await db
+    .select()
+    .from(productTable)
+    .orderBy(desc(productTable.id));
+
   return rows.map(mapProduct);
 }
 
 export async function findProduct(id: number) {
   await ensureProductsSeeded();
-  const [row] = await db.select().from(productTable).where(eq(productTable.id, id)).limit(1);
+
+  const [row] = await db
+    .select()
+    .from(productTable)
+    .where(eq(productTable.id, id))
+    .limit(1);
+
   return row ? mapProduct(row) : null;
 }
 
-export async function createProduct(input: Omit<ProductRow, "id" | "createdAt">) {
-  const [row] = await db.insert(productTable).values(input).returning();
+export async function createProduct(
+  input: Omit<ProductRow, "id" | "createdAt">,
+) {
+  const [row] = await db
+    .insert(productTable)
+    .values(input)
+    .returning();
+
   return mapProduct(row);
 }
 
-export async function updateProduct(id: number, input: Partial<Omit<ProductRow, "id" | "createdAt">>) {
-  const [row] = await db.update(productTable).set(input).where(eq(productTable.id, id)).returning();
+export async function updateProduct(
+  id: number,
+  input: Partial<Omit<ProductRow, "id" | "createdAt">>,
+) {
+  const [row] = await db
+    .update(productTable)
+    .set(input)
+    .where(eq(productTable.id, id))
+    .returning();
+
   return row ? mapProduct(row) : null;
 }
 
 export async function deleteProduct(id: number) {
-  const [row] = await db.delete(productTable).where(eq(productTable.id, id)).returning({ id: productTable.id });
+  const [row] = await db
+    .delete(productTable)
+    .where(eq(productTable.id, id))
+    .returning({ id: productTable.id });
+
   return Boolean(row);
 }
-
