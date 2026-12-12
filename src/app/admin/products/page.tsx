@@ -58,6 +58,7 @@ function ProductModal({ product, onSave, onClose }: { product?: Product; onSave:
   const set = (key: keyof ProductForm, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
 
+
 async function uploadImages(files: FileList | null) {
   if (!files || files.length === 0) return;
 
@@ -69,44 +70,63 @@ async function uploadImages(files: FileList | null) {
   }
 
   if (selectedFiles.length > 20) {
-    alert("يمكن اختيار 20 صورة كحد أقصى في المرة الواحدة");
+    alert("يمكن اختيار 20 صورة كحد أقصى");
     return;
   }
 
-  const fd = new FormData();
-
-  selectedFiles.forEach((file) => {
-    fd.append("files", file);
-  });
+  const uploadedUrls: string[] = [];
+  const existingImages = form.images
+    .split("\n")
+    .map((url) => url.trim())
+    .filter(Boolean);
 
   setUploading(true);
 
   try {
-    const res = await fetch("/api/upload", {
-      method: "POST",
-      body: fd,
-    });
+    for (let i = 0; i < selectedFiles.length; i++) {
+      const file = selectedFiles[i];
 
-    const data = await res.json();
+      const fd = new FormData();
+      fd.append("file", file);
 
-    if (!res.ok || !data.ok) {
-      throw new Error(data.error || "فشل رفع الصور");
+      const res = await fetch("/api/upload", {
+        method: "POST",
+        body: fd,
+      });
+
+      const responseText = await res.text();
+
+      let data;
+
+      try {
+        data = JSON.parse(responseText);
+      } catch {
+        throw new Error(
+          `فشل رفع الصورة ${i + 1}: ${responseText.slice(0, 150)}`
+        );
+      }
+
+      if (!res.ok || !data.ok || !data.url) {
+        throw new Error(data.error || `فشل رفع الصورة ${i + 1}`);
+      }
+
+      uploadedUrls.push(data.url);
+
+      set("images", [...existingImages, ...uploadedUrls].join("\n"));
     }
 
-    const existingImages = form.images
-      .split("\n")
-      .map((url) => url.trim())
-      .filter(Boolean);
-
-    set("images", [...existingImages, ...data.urls].join("\n"));
-
-    alert(`تم رفع ${data.urls.length} صورة بنجاح`);
+    alert(`تم رفع ${uploadedUrls.length} صورة بنجاح`);
   } catch (error) {
-    alert(error instanceof Error ? error.message : "فشل رفع الصور");
+    alert(
+      error instanceof Error
+        ? error.message
+        : "حدث خطأ أثناء رفع الصور"
+    );
   } finally {
     setUploading(false);
   }
 }
+
 
 function removeImage(index: number) {
   const images = form.images.split("\n").map((x) => x.trim()).filter(Boolean);
