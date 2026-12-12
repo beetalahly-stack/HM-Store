@@ -1,6 +1,9 @@
+
 import type { MetadataRoute } from "next";
 import { db } from "@/db";
 import { products } from "@/db/schema";
+
+export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const productRows = await db

@@ -57,16 +57,73 @@ function ProductModal({ product, onSave, onClose }: { product?: Product; onSave:
 
   const set = (key: keyof ProductForm, value: string) => setForm((prev) => ({ ...prev, [key]: value }));
 
-  async function uploadImage(file: File) {
-    const fd = new FormData(); fd.append("file", file); setUploading(true);
-    try {
-      const res = await fetch("/api/upload", { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok || !data.ok) throw new Error(data.error || "فشل رفع الصورة");
-      set("images", form.images ? `${form.images}\n${data.url}` : data.url);
-    } catch (e) { alert(e instanceof Error ? e.message : "فشل رفع الصورة"); }
-    finally { setUploading(false); }
+
+async function uploadImages(files: FileList | null) {
+  if (!files || files.length === 0) return;
+
+  const selectedFiles = Array.from(files);
+
+  if (selectedFiles.some((file) => !file.type.startsWith("image/"))) {
+    alert("اختر ملفات صور فقط");
+    return;
   }
+
+  if (selectedFiles.length > 20) {
+    alert("يمكن اختيار 20 صورة كحد أقصى في المرة الواحدة");
+    return;
+  }
+
+  const fd = new FormData();
+
+  selectedFiles.forEach((file) => {
+    fd.append("files", file);
+  });
+
+  setUploading(true);
+
+  try {
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: fd,
+    });
+
+    const data = await res.json();
+
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || "فشل رفع الصور");
+    }
+
+    const existingImages = form.images
+      .split("\n")
+      .map((url) => url.trim())
+      .filter(Boolean);
+
+    set("images", [...existingImages, ...data.urls].join("\n"));
+
+    alert(`تم رفع ${data.urls.length} صورة بنجاح`);
+  } catch (error) {
+    alert(error instanceof Error ? error.message : "فشل رفع الصور");
+  } finally {
+    setUploading(false);
+  }
+}
+
+function removeImage(index: number) {
+  const images = form.images.split("\n").map((x) => x.trim()).filter(Boolean);
+  images.splice(index, 1);
+  set("images", images.join("\n"));
+}
+
+function moveImage(index: number, direction: number) {
+  const images = form.images.split("\n").map((x) => x.trim()).filter(Boolean);
+  const target = index + direction;
+
+  if (target < 0 || target >= images.length) return;
+
+  [images[index], images[target]] = [images[target], images[index]];
+  set("images", images.join("\n"));
+}
+
 
   async function save() {
     const name = form.name.trim(); const price = Number(form.price); const stock = Number(form.stock);
@@ -95,7 +152,99 @@ function ProductModal({ product, onSave, onClose }: { product?: Product; onSave:
           <Field label="اسم المنتج *"><input className="admin-input" value={form.name} onChange={(e) => set("name", e.target.value)} /></Field>
           <div className="grid grid-cols-2 gap-4"><Field label="السعر *"><input className="admin-input" type="number" value={form.price} onChange={(e) => set("price", e.target.value)} /></Field><Field label="السعر القديم"><input className="admin-input" type="number" value={form.oldPrice} onChange={(e) => set("oldPrice", e.target.value)} /></Field></div>
           <Field label="الفئة"><select className="admin-input" value={form.category} onChange={(e) => set("category", e.target.value)}>{CATEGORIES.filter((x) => x !== "الكل").map((x) => <option key={x}>{x}</option>)}</select></Field>
-          <Field label="صور المنتج"><textarea className="admin-input" rows={3} value={form.images} onChange={(e) => set("images", e.target.value)} placeholder="رابط صورة في كل سطر" /><label className="inline-flex mt-2 cursor-pointer btn-outline !py-2 !px-4 text-xs">{uploading ? "جاري الرفع..." : "📷 رفع صورة من الجهاز"}<input type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadImage(f); e.currentTarget.value = ""; }} /></label></Field>
+
+<Field label="صور المنتج">
+  <div className="space-y-3">
+    <label className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#d4af37]/40 bg-white/[0.03] p-6 cursor-pointer hover:bg-white/[0.06] transition">
+      <span className="text-3xl">📸</span>
+      <span className="text-sm font-bold text-[#d4af37]">
+        {uploading ? "جاري رفع الصور..." : "اختر صور المنتج دفعة واحدة"}
+      </span>
+      <span className="text-xs text-white/40">
+        يمكنك اختيار حتى 20 صورة في المرة الواحدة
+      </span>
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        className="hidden"
+        disabled={uploading}
+        onChange={(e) => {
+          void uploadImages(e.target.files);
+          e.currentTarget.value = "";
+        }}
+      />
+    </label>
+
+    <div className="text-xs text-white/50">
+      الصورة الأولى هي الصورة الرئيسية التي ستظهر للمنتج.
+      يمكنك تغيير الترتيب باستخدام الأسهم.
+    </div>
+
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      {form.images
+        .split("\n")
+        .map((url) => url.trim())
+        .filter(Boolean)
+        .map((url, index, images) => (
+          <div
+            key={`${url}-${index}`}
+            className="relative overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]"
+          >
+            <div className="aspect-square">
+              <img
+                src={url}
+                alt={`صورة المنتج ${index + 1}`}
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            {index === 0 && (
+              <span className="absolute top-2 right-2 rounded-full bg-[#d4af37] text-black px-2 py-1 text-[10px] font-bold">
+                الصورة الرئيسية
+              </span>
+            )}
+
+            <div className="flex items-center justify-between gap-1 p-2">
+              <button
+                type="button"
+                disabled={index === 0}
+                onClick={() => moveImage(index, -1)}
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-xs disabled:opacity-20"
+                title="تقديم الصورة"
+              >
+                ←
+              </button>
+
+              <button
+                type="button"
+                disabled={index === images.length - 1}
+                onClick={() => moveImage(index, 1)}
+                className="rounded-lg bg-white/10 px-3 py-1.5 text-xs disabled:opacity-20"
+                title="تأخير الصورة"
+              >
+                →
+              </button>
+
+              <button
+                type="button"
+                onClick={() => removeImage(index)}
+                className="rounded-lg bg-red-500/20 text-red-400 px-3 py-1.5 text-xs"
+              >
+                حذف
+              </button>
+            </div>
+          </div>
+        ))}
+    </div>
+
+    {form.images.trim() && (
+      <p className="text-xs text-green-400">
+        تم اختيار {form.images.split("\n").filter((x) => x.trim()).length} صورة
+      </p>
+    )}
+  </div>
+</Field>
           <div className="grid grid-cols-2 gap-4"><Field label="المخزون"><input className="admin-input" type="number" min="0" value={form.stock} onChange={(e) => set("stock", e.target.value)} /></Field><Field label="الشارة"><select className="admin-input" value={form.badge} onChange={(e) => set("badge", e.target.value)}><option value="">بدون</option><option value="NEW">NEW</option><option value="HOT">HOT</option><option value="LIMITED">LIMITED</option></select></Field></div>
           <Field label="الألوان">
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-3 space-y-3">
